@@ -93,6 +93,12 @@ function offsetCaptureEnd() {
 }
 
 // ---------- rep detection rules ----------
+function updateRepDetSummary() {
+  const st = $<HTMLInputElement>("repStart").value || "35", en = $<HTMLInputElement>("repEnd").value || "20", ms = $<HTMLInputElement>("repMinS").value || "0.6";
+  const ref = $<HTMLSelectElement>("repRef").value;
+  const custom = $<HTMLInputElement>("repStart").value || $<HTMLInputElement>("repEnd").value || $<HTMLInputElement>("repMinS").value || ref !== "set";
+  $("repDetSummary").textContent = `${st} % / ${en} % / ${ms} s · of ${ref === "best" ? "best" : ref === "last" ? "last set" : "set peak"}${custom ? "" : " (default)"}`;
+}
 function applyRepRules(mine: SetRecord[]) {
   const num = (id: string) => { const v = Number($<HTMLInputElement>(id).value); return v > 0 ? v : undefined; };
   const ref = $<HTMLSelectElement>("repRef").value;
@@ -796,9 +802,24 @@ function bindUI() {
   $<HTMLInputElement>("newExName").onkeydown = (e) => { if (e.key === "Enter") saveNewEx(); };
   $("side").onchange = refreshExerciseContext;
   $("contraction").onchange = refreshExerciseContext;
-  for (const id of ["repStart", "repEnd", "repMinS"]) { $<HTMLInputElement>(id).value = localStorage.getItem(`ufl.${id}`) ?? ""; $(id).oninput = () => { localStorage.setItem(`ufl.${id}`, $<HTMLInputElement>(id).value); refreshExerciseContext(); }; }
-  $<HTMLSelectElement>("repRef").value = localStorage.getItem("ufl.repRef") ?? "set";
-  $("repRef").onchange = () => { localStorage.setItem("ufl.repRef", $<HTMLSelectElement>("repRef").value); refreshExerciseContext(); };
+  // rep-detection rules are stored per exercise; blank = default 35 / 20 / 0.6 relative to the set's peak
+  const repKey = () => `ufl.repdet.${$<HTMLSelectElement>("exercise").value}`;
+  const loadRepDet = () => {
+    const r = JSON.parse(localStorage.getItem(repKey()) ?? "{}");
+    $<HTMLInputElement>("repStart").value = r.start ?? ""; $<HTMLInputElement>("repEnd").value = r.end ?? ""; $<HTMLInputElement>("repMinS").value = r.minS ?? "";
+    $<HTMLSelectElement>("repRef").value = r.ref ?? "set";
+    updateRepDetSummary();
+  };
+  const saveRepDet = () => {
+    const r = { start: $<HTMLInputElement>("repStart").value, end: $<HTMLInputElement>("repEnd").value, minS: $<HTMLInputElement>("repMinS").value, ref: $<HTMLSelectElement>("repRef").value };
+    if (!r.start && !r.end && !r.minS && r.ref === "set") localStorage.removeItem(repKey()); else localStorage.setItem(repKey(), JSON.stringify(r));
+    updateRepDetSummary(); refreshExerciseContext();
+  };
+  for (const id of ["repStart", "repEnd", "repMinS"]) $(id).oninput = saveRepDet;
+  $("repRef").onchange = saveRepDet;
+  $("btnRepReset").onclick = () => { localStorage.removeItem(repKey()); loadRepDet(); refreshExerciseContext(); };
+  $("exercise").addEventListener("change", loadRepDet);
+  setTimeout(loadRepDet, 0);
   $<HTMLSelectElement>("zoneRef").value = localStorage.getItem("ufl.zoneRef") ?? "best";
   $("zoneRef").onchange = () => { localStorage.setItem("ufl.zoneRef", $<HTMLSelectElement>("zoneRef").value); refreshExerciseContext(); };
   // links are remembered per exercise
