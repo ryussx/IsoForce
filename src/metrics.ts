@@ -135,12 +135,20 @@ export function computeMetrics(s: { t: number; kg: number }[]) {
 }
 
 /** Split a set into reps by finding stretches where force rises above a threshold. */
-export function detectReps(s: { t: number; kg: number }[]): RepInfo[] {
+/** User-tunable rep detection. refKg = the force the percentages refer to (undefined = this set's peak). */
+export interface RepRules { startPct?: number; endPct?: number; minS?: number; refKg?: number }
+export let repRules: RepRules = {};
+export function setRepRules(r: RepRules) { repRules = r; }
+
+export function detectReps(s: { t: number; kg: number }[], rules: RepRules = repRules): RepInfo[] {
   if (s.length < 5) return [];
   const peakAll = Math.max(...s.map((p) => p.kg));
   if (peakAll < ACTIVE_KG * 2) return [];
-  const on = Math.max(ACTIVE_KG, peakAll * 0.35);
-  const off = Math.max(ACTIVE_KG * 0.5, peakAll * 0.2);
+  const ref = rules.refKg && rules.refKg > 0 ? rules.refKg : peakAll;
+  const startPct = (rules.startPct ?? 35) / 100, endPct = Math.min((rules.endPct ?? 20) / 100, startPct * 0.95);
+  const minS = rules.minS ?? 0.6;
+  const on = Math.max(ACTIVE_KG, ref * startPct);
+  const off = Math.max(ACTIVE_KG * 0.5, ref * endPct);
   const reps: RepInfo[] = [];
   let inRep = false, start = 0, peak = 0, peakT = 0;
   for (const p of s) {
@@ -148,14 +156,14 @@ export function detectReps(s: { t: number; kg: number }[]): RepInfo[] {
     else if (inRep) {
       if (p.kg > peak) { peak = p.kg; peakT = p.t; }
       if (p.kg <= off) {
-        if (p.t - start >= 0.6) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(p.t), durationS: r2(p.t - start) });
+        if (p.t - start >= minS) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(p.t), durationS: r2(p.t - start) });
         inRep = false;
       }
     }
   }
   if (inRep) {
     const end = s[s.length - 1].t;
-    if (end - start >= 0.6) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(end), durationS: r2(end - start) });
+    if (end - start >= minS) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(end), durationS: r2(end - start) });
   }
   // A single long hold is not "reps"
   return reps.length >= 2 ? reps : [];

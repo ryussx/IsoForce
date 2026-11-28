@@ -1,5 +1,5 @@
 import { BleScale, SimScale, type ForceSource, type ScaleStatus } from "./scale";
-import { SetRecorder, computeMetrics, criticalForce, detectReps, repsFor, performedAt, type SetRecord , displayName, variantKey, sameVariant, type Contraction } from "./metrics";
+import { SetRecorder, computeMetrics, criticalForce, detectReps, setRepRules, repsFor, performedAt, type SetRecord , displayName, variantKey, sameVariant, type Contraction } from "./metrics";
 import { ForceChart } from "./chart";
 import { buildProtocol, expand, ProtocolRunner, type Phase } from "./protocols";
 import { sounds, Voice, spokenCount } from "./audio";
@@ -90,6 +90,16 @@ function offsetCaptureEnd() {
   offsetCap = null;
   $("btnStop").classList.add("hidden"); $("btnStart").classList.remove("hidden");
   lockInputs(false);
+}
+
+// ---------- rep detection rules ----------
+function applyRepRules(mine: SetRecord[]) {
+  const num = (id: string) => { const v = Number($<HTMLInputElement>(id).value); return v > 0 ? v : undefined; };
+  const ref = $<HTMLSelectElement>("repRef").value;
+  const bestPeak = mine.reduce((m, s) => Math.max(m, s.peak), 0);
+  const last = mine.length ? mine[mine.length - 1] : null;
+  const refKg = ref === "best" ? bestPeak : ref === "last" ? (last?.peak ?? 0) : 0;
+  setRepRules({ startPct: num("repStart"), endPct: num("repEnd"), minS: num("repMinS"), refKg: refKg > 0 ? refKg : undefined });
 }
 
 // ---------- header ----------
@@ -206,6 +216,7 @@ async function refreshExerciseContext() {
   const bestPeakEver = mine.reduce((m, s) => Math.max(m, s.peak), 0);
   const ref = $<HTMLSelectElement>("zoneRef").value;
   currentMax = ref === "last" ? (lastSetForExercise?.peak ?? 0) : ref === "maxtest" ? (maxes[variantKey(ex, side, con, hd, lk, ek)]?.kg ?? 0) : Math.max(maxes[variantKey(ex, side, con, hd, lk, ek)]?.kg ?? 0, bestPeakEver);
+  applyRepRules(mine);
   // previous peak for this exact variant, visible before the set starts
   if (!recorder.recording) {
     const bestPeak = mine.reduce((m, s) => Math.max(m, s.peak), 0);
@@ -785,6 +796,9 @@ function bindUI() {
   $<HTMLInputElement>("newExName").onkeydown = (e) => { if (e.key === "Enter") saveNewEx(); };
   $("side").onchange = refreshExerciseContext;
   $("contraction").onchange = refreshExerciseContext;
+  for (const id of ["repStart", "repEnd", "repMinS"]) { $<HTMLInputElement>(id).value = localStorage.getItem(`ufl.${id}`) ?? ""; $(id).oninput = () => { localStorage.setItem(`ufl.${id}`, $<HTMLInputElement>(id).value); refreshExerciseContext(); }; }
+  $<HTMLSelectElement>("repRef").value = localStorage.getItem("ufl.repRef") ?? "set";
+  $("repRef").onchange = () => { localStorage.setItem("ufl.repRef", $<HTMLSelectElement>("repRef").value); refreshExerciseContext(); };
   $<HTMLSelectElement>("zoneRef").value = localStorage.getItem("ufl.zoneRef") ?? "best";
   $("zoneRef").onchange = () => { localStorage.setItem("ufl.zoneRef", $<HTMLSelectElement>("zoneRef").value); refreshExerciseContext(); };
   // links are remembered per exercise
