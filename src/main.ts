@@ -637,7 +637,10 @@ function showHistDetail() {
     <div class="chartwrap small"><canvas id="histCanvas"></canvas></div>
     ${line("Peak", `${fmt(s.peak)} kg`)}${line("Intensity", `${fmt(s.avg)} kg`)}${line("Output", fmt(s.output))}${line("Inroad", `${s.inroad.toFixed(0)}%`)}
     ${line("Reps (logged)", String(repsFor(s)))}
-    ${s.reps?.length ? line("Auto-detected", `${s.reps.length} (${s.reps.map((r) => r.peak.toFixed(0)).join(", ")} kg)`) : ""}
+    ${s.reps?.length ? line("Auto-detected", `${s.reps.length} (${s.reps.map((r) => `${r.side ? r.side[0].toUpperCase() + " " : ""}${r.peak.toFixed(0)}`).join(", ")} kg)`) : ""}
+    ${s.sides?.left ? line("Left", `${s.sides.left.reps} rep${s.sides.left.reps === 1 ? "" : "s"} · peak <b>${fmt(s.sides.left.peak)}</b> kg · avg ${fmt(s.sides.left.avg)} · output ${fmt(s.sides.left.output)}`) : ""}
+    ${s.sides?.right ? line("Right", `${s.sides.right.reps} rep${s.sides.right.reps === 1 ? "" : "s"} · peak <b>${fmt(s.sides.right.peak)}</b> kg · avg ${fmt(s.sides.right.avg)} · output ${fmt(s.sides.right.output)}`) : ""}
+    ${s.sides?.left && s.sides?.right ? line("Left/right gap", `${((Math.abs(s.sides.left.peak - s.sides.right.peak) / Math.max(s.sides.left.peak, s.sides.right.peak)) * 100).toFixed(0)}% (L ${fmt(s.sides.left.peak)} / R ${fmt(s.sides.right.peak)})`) : ""}
     ${setEditorHtml(s, "hist")}
     <div class="actions-inline" style="margin-top:8px"><button class="sm" id="btnUseGhost">Use as ghost trace</button><button class="sm ghost" id="btnSetCsv">Export samples CSV</button></div>`;
   bindSetEditor(s, "hist", async () => { renderHistory(); await refreshExerciseContext(); });
