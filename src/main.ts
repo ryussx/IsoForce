@@ -1,5 +1,5 @@
 import { BleScale, SimScale, type ForceSource, type ScaleStatus } from "./scale";
-import { SetRecorder, computeMetrics, criticalForce, detectReps, setRepRules, repsFor, performedAt, type SetRecord , displayName, variantKey, sameVariant, type Contraction } from "./metrics";
+import { SetRecorder, computeMetrics, criticalForce, detectReps, setRepRules, assignSides, repsFor, performedAt, type SetRecord , displayName, variantKey, sameVariant, type Contraction } from "./metrics";
 import { ForceChart } from "./chart";
 import { buildProtocol, expand, ProtocolRunner, type Phase } from "./protocols";
 import { sounds, Voice, spokenCount } from "./audio";
@@ -506,7 +506,15 @@ async function showSummary(rec: SetRecord) {
   if (rec.reps && rec.reps.length) {
     const top = Math.max(...rec.reps.map((r) => r.peak));
     reps = `<div class="muted" style="margin-top:8px">Reps: ${rec.reps.length} · first ${fmt(rec.reps[0].peak)} → last ${fmt(rec.reps[rec.reps.length - 1].peak)} kg · avg rep ${(rec.reps.reduce((a, r) => a + r.durationS, 0) / rec.reps.length).toFixed(1)} s</div>
-      <div class="repbars">${rec.reps.map((r) => `<div style="height:${Math.max(4, (r.peak / top) * 100)}%"><span>${r.peak.toFixed(0)}</span></div>`).join("")}</div>`;
+      <div class="repbars">${rec.reps.map((r) => `<div style="height:${Math.max(4, (r.peak / top) * 100)}%${r.side === "left" ? ";opacity:.75" : ""}"><span>${r.side ? r.side[0].toUpperCase() + " " : ""}${r.peak.toFixed(0)}</span></div>`).join("")}</div>`;
+    if (rec.sides && (rec.sides.left || rec.sides.right)) {
+      const sd = (nm: string, st?: { reps: number; peak: number; avg: number; output: number }) => st ? line(nm, `${st.reps} rep${st.reps === 1 ? "" : "s"} · peak <b>${fmt(st.peak)}</b> kg · avg ${fmt(st.avg)} · output ${fmt(st.output)}`) : "";
+      reps += `<div class="muted" style="margin-top:8px">Per side</div>` + sd("Left", rec.sides.left) + sd("Right", rec.sides.right);
+      if (rec.sides.left && rec.sides.right) {
+        const a = rec.sides.left.peak, b = rec.sides.right.peak, gap = ((Math.abs(a - b) / Math.max(a, b)) * 100).toFixed(0);
+        reps += line("Left/right gap (this set)", `${gap}% (L ${fmt(a)} / R ${fmt(b)})`, Number(gap) > 10 ? `<span class="badge warn">asymmetry</span>` : `<span class="badge good">balanced</span>`);
+      }
+    }
     const cf = rec.mode === "critical" ? criticalForce(rec.reps) : null;
     if (cf) reps += line("Critical force", `${fmt(cf)} kg${currentMax ? ` (${((cf / currentMax) * 100).toFixed(0)}% of max)` : ""}`);
   }
@@ -582,8 +590,9 @@ function drawLoop() {
     $("dPeak").innerHTML = m.low < 0 ? `<span class="muted">low ${m.low.toFixed(1)} kg</span> ${delta(m.peak, p?.peak)}` : delta(m.peak, p?.peak);
     $("dAvg").innerHTML = delta(m.avg, p?.avg);
     $("dOut").innerHTML = bestOutputForExercise ? `<span class="muted">${((m.output / bestOutputForExercise) * 100).toFixed(0)}% of goal</span>` : "";
-    const reps = detectReps(samples);
-    chart.opts.peaks = reps.map((r) => ({ t: r.peakT ?? r.startS, kg: r.peak }));
+    const sideSel = $<HTMLSelectElement>("side").value, alt = sideSel === "altLR" || sideSel === "altRL";
+    const reps = assignSides(detectReps(samples, undefined, { bipolar: alt && offsetValue() > 0 }), sideSel);
+    chart.opts.peaks = reps.map((r) => ({ t: r.peakT ?? r.startS, kg: r.peak * (r.sign ?? 1) }));
     $("sReps").textContent = reps.length ? String(reps.length) : "–";
     $("dReps").textContent = reps.length ? `last ${reps[reps.length - 1].peak.toFixed(0)} kg` : "";
   }

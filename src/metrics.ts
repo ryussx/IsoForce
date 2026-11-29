@@ -28,6 +28,7 @@ export interface SetRecord {
   side: "both" | "left" | "right" | "altLR" | "altRL";
   contraction?: Contraction; // undefined = complete
   handle?: string; // bar, rings, straps… (empty = unspecified)
+  sides?: SidesStats; // per-side metrics for alternating sets
   links?: number; // connectors (carabiners, hooks, shackles) in the rig; 0 = unspecified
   extKg?: number; // external load worn/held (vest, belt), separate from scale force
   offsetKg?: number; // subtracted from every reading (e.g. body weight when hanging)
@@ -53,11 +54,39 @@ export function performedAt(s: SetRecord): number { return s.performedAt ?? s.st
 
 export interface RepInfo {
   index: number;
-  peak: number;
+  peak: number;   // always positive (|force|)
   peakT?: number; // seconds, when the peak happened
   startS: number;
   endS: number;
   durationS: number;
+  output?: number; // kg·s within the rep (|force|)
+  sign?: 1 | -1;   // -1 = a dip below zero (offset mode: the other arm was working)
+  side?: "left" | "right"; // set for alternating sides
+}
+export interface SideStats { reps: number; peak: number; avg: number; output: number }
+export type SidesStats = { left?: SideStats; right?: SideStats };
+
+/** Tag reps with a side for alternating sets. With dips (sign -1) present, the sign decides the side;
+ *  otherwise reps alternate odd/even starting with the first side. */
+export function assignSides(reps: RepInfo[], side: string): RepInfo[] {
+  if (side !== "altLR" && side !== "altRL") return reps;
+  const first: "left" | "right" = side === "altLR" ? "left" : "right", second = first === "left" ? "right" : "left";
+  const bipolar = reps.some((r) => r.sign === -1);
+  if (bipolar) {
+    const firstSign = reps[0]?.sign ?? 1;
+    return reps.map((r) => ({ ...r, side: (r.sign ?? 1) === firstSign ? first : second }));
+  }
+  return reps.map((r, i) => ({ ...r, side: i % 2 === 0 ? first : second }));
+}
+export function sideStats(reps: RepInfo[]): SidesStats {
+  const out: SidesStats = {};
+  for (const sd of ["left", "right"] as const) {
+    const rs = reps.filter((r) => r.side === sd);
+    if (!rs.length) continue;
+    const output = rs.reduce((a, r) => a + (r.output ?? 0), 0), dur = rs.reduce((a, r) => a + r.durationS, 0);
+    out[sd] = { reps: rs.length, peak: r2(Math.max(...rs.map((r) => r.peak))), avg: r2(dur > 0 ? output / dur : 0), output: r2(output) };
+  }
+  return out;
 }
 
 const ACTIVE_KG = 2; // below this we consider the athlete "resting"
@@ -107,7 +136,8 @@ export class SetRecorder {
       durationS: s[s.length - 1].t,
       samples: s,
       ...m,
-      reps: detectReps(s),
+      sides: (meta.side === "altLR" || meta.side === "altRL") ? sideStats(assignSides(detectReps(s, undefined, { bipolar: !!meta.offsetKg }), meta.side)) : undefined,
+      reps: assignSides(detectReps(s, undefined, { bipolar: !!meta.offsetKg && (meta.side === "altLR" || meta.side === "altRL") }), meta.side),
     };
   }
 }
@@ -140,8 +170,20 @@ export interface RepRules { startPct?: number; endPct?: number; minS?: number; r
 export let repRules: RepRules = {};
 export function setRepRules(r: RepRules) { repRules = r; }
 
-export function detectReps(s: { t: number; kg: number }[], rules: RepRules = repRules): RepInfo[] {
+export function detectReps(s: { t: number; kg: number }[], rules: RepRules = repRules, opts: { bipolar?: boolean } = {}): RepInfo[] {
   if (s.length < 5) return [];
+  if (opts.bipolar) {
+    // positive humps + dips below zero (mirrored), merged in time order
+    const pos = detectOne(s, rules, 1), neg = detectOne(s.map((p) => ({ t: p.t, kg: -p.kg })), rules, -1);
+    const all = [...pos, ...neg].sort((a, b) => a.startS - b.startS).map((r, i) => ({ ...r, index: i + 1 }));
+    return all.length >= 2 ? all : [];
+  }
+  const reps = detectOne(s, rules, 1);
+  // A single long hold is not "reps"
+  return reps.length >= 2 ? reps : [];
+}
+
+function detectOne(s: { t: number; kg: number }[], rules: RepRules, sign: 1 | -1): RepInfo[] {
   const peakAll = Math.max(...s.map((p) => p.kg));
   if (peakAll < ACTIVE_KG * 2) return [];
   const ref = rules.refKg && rules.refKg > 0 ? rules.refKg : peakAll;
@@ -150,23 +192,18 @@ export function detectReps(s: { t: number; kg: number }[], rules: RepRules = rep
   const on = Math.max(ACTIVE_KG, ref * startPct);
   const off = Math.max(ACTIVE_KG * 0.5, ref * endPct);
   const reps: RepInfo[] = [];
-  let inRep = false, start = 0, peak = 0, peakT = 0;
+  let inRep = false, start = 0, peak = 0, peakT = 0, out = 0, prevT = 0;
+  const push = (end: number) => { if (end - start >= minS) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(end), durationS: r2(end - start), output: r2(out), sign }); };
   for (const p of s) {
-    if (!inRep && p.kg >= on) { inRep = true; start = p.t; peak = p.kg; peakT = p.t; }
+    if (!inRep && p.kg >= on) { inRep = true; start = p.t; peak = p.kg; peakT = p.t; out = 0; prevT = p.t; }
     else if (inRep) {
       if (p.kg > peak) { peak = p.kg; peakT = p.t; }
-      if (p.kg <= off) {
-        if (p.t - start >= minS) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(p.t), durationS: r2(p.t - start) });
-        inRep = false;
-      }
+      out += Math.max(0, p.kg) * (p.t - prevT); prevT = p.t;
+      if (p.kg <= off) { push(p.t); inRep = false; }
     }
   }
-  if (inRep) {
-    const end = s[s.length - 1].t;
-    if (end - start >= minS) reps.push({ index: reps.length + 1, peak: r2(peak), peakT: r2(peakT), startS: r2(start), endS: r2(end), durationS: r2(end - start) });
-  }
-  // A single long hold is not "reps"
-  return reps.length >= 2 ? reps : [];
+  if (inRep) push(s[s.length - 1].t);
+  return reps;
 }
 
 /** Critical force: mean of the last third of a repeater test's per-rep peaks (plateau). */
