@@ -228,6 +228,13 @@ async function refreshExerciseContext() {
     const bestPeak = mine.reduce((m, s) => Math.max(m, s.peak), 0);
     $("sPeak").textContent = lastSetForExercise ? fmt(lastSetForExercise.peak) : "–";
     $("dPeak").innerHTML = lastSetForExercise ? `<span class="muted">last · best ${fmt(bestPeak)} kg</span>` : `<span class="muted">no previous set</span>`;
+    // alternating sides: previous and best peak per side
+    if (side === "altLR" || side === "altRL") {
+      const withSides = mine.filter((s) => s.sides);
+      const lastS = withSides.length ? withSides[withSides.length - 1].sides! : null;
+      const bestL = withSides.reduce((m, s) => Math.max(m, s.sides?.left?.peak ?? 0), 0), bestR = withSides.reduce((m, s) => Math.max(m, s.sides?.right?.peak ?? 0), 0);
+      if (lastS) $("dPeak").innerHTML = `<span class="muted">L last ${fmt(lastS.left?.peak ?? 0)} · best ${fmt(bestL)}<br>R last ${fmt(lastS.right?.peak ?? 0)} · best ${fmt(bestR)}</span>`;
+    }
   }
   $("zoneMax").textContent = currentMax ? `(${ref === "last" ? "last" : ref === "maxtest" ? "max test" : "best"} ${currentMax.toFixed(1)} kg → ${zoneKg().lo.toFixed(1)}–${zoneKg().hi.toFixed(1)} kg)` : (ref === "maxtest" ? "(no Max test for this exercise yet)" : "(no previous set for this exercise yet)");
   $("sGoal").textContent = bestOutputForExercise ? fmt(bestOutputForExercise) : "–";
@@ -249,6 +256,8 @@ async function connect(src: ForceSource) {
   source = src;
   src.onStatus(setStatus);
   src.onSample((raw) => {
+    // the simulator produces effort directly; with an offset, pretend that offset (e.g. body weight) is hanging too
+    if (sim && source === sim && offsetValue() > 0) raw = { ...raw, kg: raw.kg + offsetValue() };
     rawKg = raw.kg;
     if (offsetCap?.active) { offsetCaptureFeed(raw.kg); return; }
     // user offset (e.g. body weight when hanging) is removed from every reading, floored at 0
