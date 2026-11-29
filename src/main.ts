@@ -257,7 +257,7 @@ async function connect(src: ForceSource) {
   src.onStatus(setStatus);
   src.onSample((raw) => {
     // the simulator produces effort directly; with an offset, pretend that offset (e.g. body weight) is hanging too
-    if (sim && source === sim && offsetValue() > 0) raw = { ...raw, kg: raw.kg + offsetValue() };
+    if (sim && source === sim && offsetValue() > 0) raw = { ...raw, kg: Math.max(0, raw.kg + offsetValue()) };
     rawKg = raw.kg;
     if (offsetCap?.active) { offsetCaptureFeed(raw.kg); return; }
     // user offset (e.g. body weight when hanging) is removed from every reading, floored at 0
@@ -853,7 +853,14 @@ function bindUI() {
   const loadOffset = () => { $<HTMLInputElement>("offsetKg").value = String(offsetFor($<HTMLSelectElement>("exercise").value)); };
   $("exercise").addEventListener("change", loadOffset);
   setTimeout(loadOffset, 0);
-  $("offsetKg").oninput = () => localStorage.setItem(`ufl.offset.${$<HTMLSelectElement>("exercise").value}`, String(offsetValue()));
+  const simRange = () => {
+    const el = $<HTMLInputElement>("simEffort"), off = offsetValue();
+    el.min = off > 0 ? "-300" : "0"; el.max = "300";
+    $("simRangeNote").textContent = off > 0 ? `−300 … +300 kg relative to the ${off} kg offset (negative = the other arm unloading the scale)` : "";
+  };
+  simRange();
+  $("offsetKg").oninput = () => { localStorage.setItem(`ufl.offset.${$<HTMLSelectElement>("exercise").value}`, String(offsetValue())); simRange(); };
+  $("exercise").addEventListener("change", () => setTimeout(simRange, 0));
   $("btnOffsetNow").onclick = () => {
     if (curStatus !== "live" && !sim) { alert("Connect the scale (or the simulator) first, then hang from it and tap again."); return; }
     $<HTMLInputElement>("offsetKg").value = (Math.round(rawKg * 10) / 10).toFixed(1);

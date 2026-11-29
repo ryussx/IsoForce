@@ -204,12 +204,13 @@ export class SimScale extends BaseSource {
   private tick() {
     if (this.exact) { this.fatigue = 0; this.current = this.effort; this.emitRaw(this.effort); return; }
     // approach the effort with a lag, decay with fatigue while effort > 0
-    const target = this.effort > 0 ? this.effort * (1 - this.fatigue) : 0;
+    // negative effort is allowed (offset mode: the "other arm" unloading the scale)
+    const target = this.effort !== 0 ? this.effort * (1 - this.fatigue) : 0;
     this.current += (target - this.current) * 0.25;
-    if (this.effort > 0) this.fatigue = Math.min(0.6, this.fatigue + 0.0015);
+    if (this.effort !== 0) this.fatigue = Math.min(0.6, this.fatigue + 0.0015);
     else this.fatigue = Math.max(0, this.fatigue - 0.01);
-    const noise = (Math.random() - 0.5) * Math.max(0.3, this.current * 0.03);
-    const kg = Math.max(0, Math.round((this.current + noise) * 100) / 100);
+    const noise = (Math.random() - 0.5) * Math.max(0.3, Math.abs(this.current) * 0.03);
+    const kg = Math.round((this.current + noise) * 100) / 100;
     this.emitRaw(kg);
   }
 }
