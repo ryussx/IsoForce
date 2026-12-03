@@ -102,6 +102,8 @@ table.hist th, table.hist td { text-align: left; padding: 7px 5px; border-bottom
 table.hist th { color: var(--muted); font-weight: 600; }
 table.hist tr.sel td { background: var(--panel2); }
 table.hist button { padding: 3px 8px; font-size: 11px; }
+table.hist tr.detail-row td { padding: 0 0 10px; white-space: normal; border-bottom: 0; }
+table.hist tr.detail-row #histDetail { position: sticky; left: 0; width: calc(100vw - 32px); max-width: 100%; margin: 6px 0 0; box-sizing: border-box; }
 h3 { margin: 18px 0 6px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
 .exlist { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .exlist span { background: var(--panel); border-radius: 999px; padding: 5px 10px; font-size: 13px; }

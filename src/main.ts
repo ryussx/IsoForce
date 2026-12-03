@@ -611,6 +611,8 @@ function drawLoop() {
 // ---------- history ----------
 let selectedHist: SetRecord | null = null;
 function renderHistory() {
+  // park the detail panel outside the table before the rows are rebuilt (it may be inside a row)
+  $("tab-history").appendChild($("histDetail"));
   const f = $<HTMLSelectElement>("histExercise").value;
   const list = sets.filter((s) => !f || s.exercise === f).slice().sort((a, b) => performedAt(b) - performedAt(a) || b.startedAt - a.startedAt);
   $("histBody").innerHTML = list.map((s) => `<tr data-id="${s.id}" class="${selectedHist?.id === s.id ? "sel" : ""}">
@@ -621,10 +623,20 @@ function renderHistory() {
   $("histBody").querySelectorAll<HTMLTableRowElement>("tr[data-id]").forEach((tr) => {
     tr.onclick = (e) => {
       if ((e.target as HTMLElement).dataset.del) return;
-      selectedHist = sets.find((s) => s.id === tr.dataset.id) ?? null;
+      // tapping the selected row again closes its detail
+      selectedHist = selectedHist?.id === tr.dataset.id ? null : (sets.find((s) => s.id === tr.dataset.id) ?? null);
       renderHistory(); showHistDetail();
     };
   });
+  // the detail panel lives directly under the selected row, not at the bottom of the list
+  const detail = $("histDetail");
+  const selRow = selectedHist ? $("histBody").querySelector<HTMLTableRowElement>(`tr[data-id="${selectedHist.id}"]`) : null;
+  if (selRow) {
+    selRow.insertAdjacentHTML("afterend", `<tr class="detail-row"><td colspan="10"></td></tr>`);
+    selRow.nextElementSibling!.firstElementChild!.appendChild(detail);
+  } else {
+    $("tab-history").appendChild(detail);
+  }
   $("histBody").querySelectorAll<HTMLButtonElement>("button[data-del]").forEach((b) => {
     b.onclick = async () => {
       if (!confirm("Delete this set?")) return;
